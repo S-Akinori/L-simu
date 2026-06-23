@@ -56,6 +56,7 @@ const questionFormSchema = z.object({
     .min(1, "質問キーは必須です")
     .regex(/^[a-z][a-z0-9_]*$/, "小文字英数字とアンダースコアのみ"),
   question_type: z.enum(["image_carousel", "button", "free_text"]),
+  title: z.string().optional(),
   content: z.string().min(1, "質問文は必須です"),
   description: z.string().optional(),
   group_name: z.string().optional(),
@@ -86,6 +87,7 @@ export function QuestionForm({ channelId, question, allQuestions = [] }: Questio
       image_url: question?.image_url ?? "",
       question_key: question?.question_key ?? "",
       question_type: question?.question_type ?? "button",
+      title: question?.title ?? "",
       content: question?.content ?? "",
       description: question?.description ?? "",
       group_name: question?.group_name ?? "",
@@ -154,6 +156,7 @@ export function QuestionForm({ channelId, question, allQuestions = [] }: Questio
       image_url: values.image_url || null,
       question_key: values.question_key,
       question_type: values.question_type,
+      title: values.title || null,
       content: values.content,
       description: values.description || null,
       group_name: values.group_name || null,
@@ -276,6 +279,14 @@ export function QuestionForm({ channelId, question, allQuestions = [] }: Questio
                 </SelectContent>
               </Select>
             </div>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="title">タイトル（任意・一覧表示用）</Label>
+            <Input
+              id="title"
+              placeholder="入院期間について"
+              {...form.register("title")}
+            />
           </div>
           <div className="space-y-2">
             <Label htmlFor="content">質問文</Label>

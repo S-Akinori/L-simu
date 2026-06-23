@@ -86,6 +86,8 @@ export async function PATCH(
     "webhook_path",
     "start_keywords",
     "is_active",
+    "notify_email_subject_completed",
+    "notify_email_body_completed",
   ];
   const filtered = Object.fromEntries(
     Object.entries(updates).filter(([k]) => allowedFields.includes(k))

@@ -26,7 +26,7 @@ export interface Profile {
 }
 
 export type QuestionType = "image_carousel" | "button" | "free_text";
-export type SessionStatus = "in_progress" | "completed" | "abandoned";
+export type SessionStatus = "in_progress" | "completed" | "abandoned" | "escalated";
 export type TriggerType =
   | "inactivity"
   | "session_start"
@@ -35,7 +35,8 @@ export type TriggerType =
 export type NotificationType =
   | "session_completed"
   | "session_abandoned"
-  | "user_inactive";
+  | "user_inactive"
+  | "operator_requested";
 export type NotificationStatus = "pending" | "sent" | "failed";
 export type VariableSource = "answer" | "lookup" | "constant" | "formula";
 
@@ -63,6 +64,7 @@ export interface Question {
   line_channel_id: string;
   question_key: string;
   question_type: QuestionType;
+  title: string | null;
   content: string;
   description: string | null;
   sort_order: number;

@@ -1,7 +1,8 @@
 {
   "permissions": {
     "allow": [
-      "Bash(npx tsc *)"
+      "Bash(npx tsc *)",
+      "Bash(dir /s \"C:\\\\Users\\\\aknr1\\\\MyApps\\\\l-simu-main\\\\supabase\")"
     ]
   }
 }

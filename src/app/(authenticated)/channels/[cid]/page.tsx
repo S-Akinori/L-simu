@@ -77,12 +77,14 @@ const STATUS_LABELS: Record<string, string> = {
   in_progress: "進行中",
   completed: "完了",
   abandoned: "離脱",
+  escalated: "対応中",
 };
 
 const STATUS_VARIANTS: Record<string, "default" | "secondary" | "destructive"> = {
   in_progress: "default",
   completed: "secondary",
   abandoned: "destructive",
+  escalated: "destructive",
 };
 
 const TRIGGER_LABELS: Record<string, string> = {
@@ -113,6 +115,7 @@ const TAB_OPTIONS = [
   { value: "result-configs", label: "結果表示" },
   { value: "sessions", label: "セッション" },
   { value: "delivery", label: "ステップ配信" },
+  { value: "settings", label: "設定" },
 ] as const;
 
 // ─── Sortable Row (Questions) ────────────────────────────
@@ -170,7 +173,12 @@ function SortableRow({
       <span className="w-40 truncate font-mono text-sm">
         {question.question_key}
       </span>
-      <span className="flex-1 truncate text-sm">{question.content}</span>
+      <span className="flex-1 truncate text-sm">
+        {question.title && (
+          <span className="font-medium">{question.title}：</span>
+        )}
+        {question.content}
+      </span>
       {isGate && hasDisplayConditions && (
         <Badge variant="secondary" className="gap-1 text-xs">
           <Shield className="h-3 w-3" />
@@ -1085,6 +1093,7 @@ function SessionsTab({ channelId }: { channelId: string }) {
             <SelectItem value="in_progress">進行中</SelectItem>
             <SelectItem value="completed">完了</SelectItem>
             <SelectItem value="abandoned">離脱</SelectItem>
+            <SelectItem value="escalated">対応中</SelectItem>
           </SelectContent>
         </Select>
 
@@ -1520,6 +1529,224 @@ function DeliveryTab({ channelId }: { channelId: string }) {
   );
 }
 
+// ─── Settings Tab ────────────────────────────────────────
+
+interface KeywordRoute {
+  keyword: string;
+  route_id: string | null;
+}
+
+interface SettingsRouteOption {
+  id: string;
+  name: string;
+  description: string | null;
+}
+
+const EMPTY_KEYWORD_ROUTE: KeywordRoute = { keyword: "", route_id: null };
+
+function SettingsTab({ channelId }: { channelId: string }) {
+  const [routes, setRoutes] = useState<SettingsRouteOption[]>([]);
+  const [keywordRoutes, setKeywordRoutes] = useState<KeywordRoute[]>([EMPTY_KEYWORD_ROUTE]);
+  const [emailSubject, setEmailSubject] = useState("");
+  const [emailBody, setEmailBody] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const fetchData = useCallback(async () => {
+    setLoading(true);
+    const supabase = createClient();
+    const [routesRes, channelRes] = await Promise.all([
+      supabase
+        .from("routes")
+        .select("id, name, description")
+        .eq("channel_id", channelId)
+        .order("sort_order", { ascending: true }),
+      fetch(`/api/channels/${channelId}`),
+    ]);
+    setRoutes(routesRes.data ?? []);
+
+    if (channelRes.ok) {
+      const data = await channelRes.json();
+      const c = data.channel;
+      const loadedRoutes: KeywordRoute[] = (c.keyword_routes ?? []).map(
+        (r: { keyword: string; route_id: string | null }) => ({
+          keyword: r.keyword,
+          route_id: r.route_id ?? null,
+        })
+      );
+      setKeywordRoutes(loadedRoutes.length > 0 ? loadedRoutes : [{ ...EMPTY_KEYWORD_ROUTE }]);
+      setEmailSubject(c.notify_email_subject_completed ?? "");
+      setEmailBody(c.notify_email_body_completed ?? "");
+    }
+    setLoading(false);
+  }, [channelId]);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  function updateRoute(index: number, field: keyof KeywordRoute, value: string | null) {
+    setKeywordRoutes((prev) =>
+      prev.map((r, i) => (i === index ? { ...r, [field]: value } : r))
+    );
+  }
+
+  function addRoute() {
+    setKeywordRoutes((prev) => [...prev, { ...EMPTY_KEYWORD_ROUTE }]);
+  }
+
+  function removeRoute(index: number) {
+    setKeywordRoutes((prev) => prev.filter((_, i) => i !== index));
+  }
+
+  async function handleSave() {
+    setSaving(true);
+    const validRoutes = keywordRoutes.filter((r) => r.keyword.trim().length > 0);
+    const res = await fetch(`/api/channels/${channelId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        start_keywords: validRoutes.map((r) => r.keyword.trim()),
+        keyword_routes: validRoutes,
+        notify_email_subject_completed: emailSubject,
+        notify_email_body_completed: emailBody,
+      }),
+    });
+    if (!res.ok) {
+      const data = await res.json();
+      alert(`保存に失敗しました: ${data.error}`);
+    } else {
+      await fetchData();
+    }
+    setSaving(false);
+  }
+
+  if (loading) {
+    return <p className="text-muted-foreground">読み込み中...</p>;
+  }
+
+  return (
+    <div className="space-y-6">
+      <h2 className="text-xl font-bold">チャンネル設定</h2>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>開始キーワード</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          <p className="text-xs text-muted-foreground">
+            いずれかを受信するとセッションをリセットして指定のルートから再開します。ルート未指定の場合は最初のルートから開始します。
+          </p>
+          <div className="border rounded-md overflow-hidden">
+            <table className="w-full text-sm">
+              <thead className="bg-muted">
+                <tr>
+                  <th className="text-left px-3 py-2 font-medium">キーワード</th>
+                  <th className="text-left px-3 py-2 font-medium">開始ルート</th>
+                  <th className="w-8" />
+                </tr>
+              </thead>
+              <tbody>
+                {keywordRoutes.map((route, index) => (
+                  <tr key={index} className="border-t">
+                    <td className="px-3 py-2">
+                      <Input
+                        value={route.keyword}
+                        onChange={(e) => updateRoute(index, "keyword", e.target.value)}
+                        placeholder="慰謝料計算をする"
+                        className="h-8"
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <Select
+                        value={route.route_id ?? "__default__"}
+                        onValueChange={(v) =>
+                          updateRoute(index, "route_id", v === "__default__" ? null : v)
+                        }
+                      >
+                        <SelectTrigger className="h-8">
+                          <SelectValue placeholder="最初のルート（デフォルト）" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__default__">最初のルート（デフォルト）</SelectItem>
+                          {routes.map((r) => (
+                            <SelectItem key={r.id} value={r.id}>
+                              {r.name}
+                              {r.description
+                                ? ` — ${r.description.slice(0, 20)}${r.description.length > 20 ? "…" : ""}`
+                                : ""}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {routes.length === 0 && (
+                        <p className="text-xs text-muted-foreground mt-1">
+                          ルートが未作成です（ルートタブから追加できます）
+                        </p>
+                      )}
+                    </td>
+                    <td className="px-2 py-2">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                        onClick={() => removeRoute(index)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Button type="button" variant="outline" size="sm" onClick={addRoute}>
+            <Plus className="mr-2 h-3.5 w-3.5" />
+            キーワードを追加
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>通知メール（管理者宛）</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-xs text-muted-foreground">
+            シミュレーション完了時にSMTP設定済みの管理者アドレスへ送るメールの件名・本文をカスタマイズできます。
+            利用可能な変数: <code>{"{{channel_name}}"}</code> <code>{"{{session_id}}"}</code>
+            {" "}<code>{"{{answers}}"}</code> <code>{"{{results}}"}</code>
+          </p>
+          <div className="space-y-2">
+            <Label htmlFor="ch-email-subject-completed">完了時メール件名</Label>
+            <Input
+              id="ch-email-subject-completed"
+              value={emailSubject}
+              onChange={(e) => setEmailSubject(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="ch-email-body-completed">完了時メール本文</Label>
+            <Textarea
+              id="ch-email-body-completed"
+              rows={6}
+              value={emailBody}
+              onChange={(e) => setEmailBody(e.target.value)}
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="flex justify-end">
+        <Button onClick={handleSave} disabled={saving}>
+          {saving ? "保存中..." : "保存"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 // ─── Main Page Component ─────────────────────────────────
 
 export default function ChannelDetailPage() {
@@ -1603,6 +1830,10 @@ export default function ChannelDetailPage() {
 
         <TabsContent value="delivery">
           <DeliveryTab channelId={cid} />
+        </TabsContent>
+
+        <TabsContent value="settings">
+          <SettingsTab channelId={cid} />
         </TabsContent>
       </Tabs>
     </div>

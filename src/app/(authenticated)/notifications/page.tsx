@@ -27,6 +27,7 @@ type LogType =
   | "session_completed"
   | "session_abandoned"
   | "user_inactive"
+  | "operator_requested"
   | "step_delivery";
 
 interface LogRow {
@@ -53,6 +54,7 @@ const TYPE_OPTIONS: { value: string; label: string }[] = [
   { value: "session_completed", label: "セッション完了" },
   { value: "session_abandoned", label: "セッション離脱" },
   { value: "user_inactive", label: "非アクティブ" },
+  { value: "operator_requested", label: "直接相談リクエスト" },
   { value: "step_delivery", label: "ステップ配信" },
 ];
 
@@ -147,6 +149,7 @@ export default function NotificationsPage() {
             session_completed: "セッション完了",
             session_abandoned: "セッション離脱",
             user_inactive: "非アクティブ",
+            operator_requested: "直接相談リクエスト",
           }[n.notification_type as string] ?? n.notification_type,
           status: n.status,
           sent_at: n.sent_at ?? n.created_at,

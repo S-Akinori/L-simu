@@ -52,12 +52,14 @@ export default async function DashboardPage() {
     in_progress: "進行中",
     completed: "完了",
     abandoned: "離脱",
+    escalated: "対応中",
   };
 
   const STATUS_VARIANTS: Record<string, "default" | "secondary" | "destructive"> = {
     in_progress: "default",
     completed: "secondary",
     abandoned: "destructive",
+    escalated: "destructive",
   };
 
   return (

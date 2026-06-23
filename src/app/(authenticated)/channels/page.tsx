@@ -149,17 +149,6 @@ function testUpdate() {
   Logger.log("テスト完了。スプレッドシートを確認してください。");
 }`;
 
-interface KeywordRoute {
-  keyword: string;
-  route_id: string | null;
-}
-
-interface RouteOption {
-  id: string;
-  name: string;
-  description: string | null;
-}
-
 interface ChannelListItem {
   id: string;
   name: string;
@@ -173,11 +162,9 @@ interface ChannelFull extends ChannelListItem {
   channel_secret: string;
   channel_access_token: string;
   gas_webhook_url: string | null;
-  start_keywords: string[];
-  keyword_routes: KeywordRoute[];
 }
 
-type FormState = Omit<ChannelFull, "id" | "created_at" | "start_keywords"> & {
+type FormState = Omit<ChannelFull, "id" | "created_at"> & {
   copy_from_channel_id?: string;
 };
 
@@ -188,7 +175,6 @@ const EMPTY_FORM: FormState = {
   channel_access_token: "",
   gas_webhook_url: "",
   webhook_path: "",
-  keyword_routes: [{ keyword: "慰謝料計算をする", route_id: null }],
   is_active: true,
   copy_from_channel_id: "",
 };
@@ -206,7 +192,6 @@ export default function ChannelsPage() {
   const [saving, setSaving] = useState(false);
   const [showSecret, setShowSecret] = useState(false);
   const [showToken, setShowToken] = useState(false);
-  const [routes, setRoutes] = useState<RouteOption[]>([]);
   const [gasDialogOpen, setGasDialogOpen] = useState(false);
   const [gasCopied, setGasCopied] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ChannelListItem | null>(null);
@@ -232,20 +217,9 @@ export default function ChannelsPage() {
     fetchChannels();
   }, []);
 
-  async function fetchRoutesForChannel(channelId: string) {
-    const supabase = createClient();
-    const { data } = await supabase
-      .from("routes")
-      .select("id, name, description")
-      .eq("channel_id", channelId)
-      .order("sort_order", { ascending: true });
-    setRoutes(data ?? []);
-  }
-
   function openCreate() {
     setEditId(null);
     setForm(EMPTY_FORM);
-    setRoutes([]);
     setShowSecret(false);
     setShowToken(false);
     setDialogOpen(true);
@@ -262,14 +236,6 @@ export default function ChannelsPage() {
     const data = await res.json();
     const c = data.channel as ChannelFull;
 
-    // Build keyword_routes from start_keyword_routes
-    const keywordRoutes: KeywordRoute[] = (c.keyword_routes ?? []).map(
-      (r: { keyword: string; route_id: string | null }) => ({
-        keyword: r.keyword,
-        route_id: r.route_id ?? null,
-      })
-    );
-
     setEditId(c.id);
     setForm({
       name: c.name,
@@ -278,22 +244,15 @@ export default function ChannelsPage() {
       channel_access_token: c.channel_access_token,
       gas_webhook_url: c.gas_webhook_url ?? "",
       webhook_path: c.webhook_path,
-      keyword_routes: keywordRoutes.length > 0
-        ? keywordRoutes
-        : [{ keyword: "", route_id: null }],
       is_active: c.is_active,
     });
 
-    await fetchRoutesForChannel(c.id);
     setDialogOpen(true);
   }
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
-
-    const validRoutes = form.keyword_routes.filter((r) => r.keyword.trim().length > 0);
-    const start_keywords = validRoutes.map((r) => r.keyword.trim());
 
     const payload = {
       name: form.name,
@@ -302,9 +261,7 @@ export default function ChannelsPage() {
       channel_access_token: form.channel_access_token,
       gas_webhook_url: form.gas_webhook_url || null,
       webhook_path: form.webhook_path,
-      start_keywords,
       is_active: form.is_active,
-      keyword_routes: validRoutes,
     };
 
     if (editId) {
@@ -324,18 +281,10 @@ export default function ChannelsPage() {
       const res = await fetch("/api/channels", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...payload, keyword_routes: undefined }),
+        body: JSON.stringify(payload),
       });
       if (res.ok) {
         const created = await res.json();
-        // Save keyword_routes after channel creation
-        if (validRoutes.some((r) => r.route_id)) {
-          await fetch(`/api/channels/${created.id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ keyword_routes: validRoutes }),
-          });
-        }
         // Copy data from source channel if specified
         if (form.copy_from_channel_id) {
           const copyRes = await fetch(
@@ -394,29 +343,6 @@ export default function ChannelsPage() {
     navigator.clipboard.writeText(GAS_CODE);
     setGasCopied(true);
     setTimeout(() => setGasCopied(false), 2000);
-  }
-
-  function updateRoute(index: number, field: keyof KeywordRoute, value: string | null) {
-    setForm((prev) => ({
-      ...prev,
-      keyword_routes: prev.keyword_routes.map((r, i) =>
-        i === index ? { ...r, [field]: value } : r
-      ),
-    }));
-  }
-
-  function addRoute() {
-    setForm((prev) => ({
-      ...prev,
-      keyword_routes: [...prev.keyword_routes, { keyword: "", route_id: null }],
-    }));
-  }
-
-  function removeRoute(index: number) {
-    setForm((prev) => ({
-      ...prev,
-      keyword_routes: prev.keyword_routes.filter((_, i) => i !== index),
-    }));
   }
 
   if (error) {
@@ -604,84 +530,11 @@ export default function ChannelsPage() {
               </p>
             </div>
 
-            {/* Keyword routing table */}
-            <div className="space-y-2">
-              <Label>開始キーワード</Label>
+            {editId && (
               <p className="text-xs text-muted-foreground">
-                いずれかを受信するとセッションをリセットして指定のルートから再開します。ルート未指定の場合は最初のルートから開始します。
+                開始キーワードや通知メールの設定は「管理する」→「設定」タブから行えます。
               </p>
-              <div className="border rounded-md overflow-hidden">
-                <table className="w-full text-sm">
-                  <thead className="bg-muted">
-                    <tr>
-                      <th className="text-left px-3 py-2 font-medium">キーワード</th>
-                      <th className="text-left px-3 py-2 font-medium">開始ルート</th>
-                      <th className="w-8" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {form.keyword_routes.map((route, index) => (
-                      <tr key={index} className="border-t">
-                        <td className="px-3 py-2">
-                          <Input
-                            value={route.keyword}
-                            onChange={(e) => updateRoute(index, "keyword", e.target.value)}
-                            placeholder="慰謝料計算をする"
-                            className="h-8"
-                          />
-                        </td>
-                        <td className="px-3 py-2">
-                          <Select
-                            value={route.route_id ?? "__default__"}
-                            onValueChange={(v) =>
-                              updateRoute(index, "route_id", v === "__default__" ? null : v)
-                            }
-                          >
-                            <SelectTrigger className="h-8">
-                              <SelectValue placeholder="最初のルート（デフォルト）" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="__default__">最初のルート（デフォルト）</SelectItem>
-                              {routes.map((r) => (
-                                <SelectItem key={r.id} value={r.id}>
-                                  {r.name}
-                                  {r.description ? ` — ${r.description.slice(0, 20)}${r.description.length > 20 ? "…" : ""}` : ""}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                          {routes.length === 0 && editId && (
-                            <p className="text-xs text-muted-foreground mt-1">
-                              ルートが未作成です（ルート管理から追加できます）
-                            </p>
-                          )}
-                          {!editId && (
-                            <p className="text-xs text-muted-foreground mt-1">
-                              チャンネル作成後にルートを設定できます
-                            </p>
-                          )}
-                        </td>
-                        <td className="px-2 py-2">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8"
-                            onClick={() => removeRoute(index)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <Button type="button" variant="outline" size="sm" onClick={addRoute}>
-                <Plus className="mr-2 h-3.5 w-3.5" />
-                キーワードを追加
-              </Button>
-            </div>
+            )}
 
             {editId && (
               <div className="flex items-center gap-3">
